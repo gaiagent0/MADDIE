@@ -3,7 +3,7 @@
 <head>
   <meta charset='utf-8'>
   <meta name='viewport' content='width=device-width, initial-scale=1'>
-  <title>MADDIE</title>
+  <title>MADDIE — Multi-Agent Debate Decision Intelligence Engine</title>
   <link rel='stylesheet' href='/app/static/styles.css'>
 </head>
 <body>
@@ -21,16 +21,19 @@
         <label>Téma</label>
         <textarea id='topicInput' placeholder='Írd be a kérdést vagy témát...'></textarea>
         <div class='actions two'>
-          <button id='openAdvisorModalBtn' class='secondary'>Tanácsadók kiválasztása</button>
-          <button id='openSettingsBtn' class='ghost'>Settings</button>
+          <button id='openAdvisorModalBtn' class='secondary'>👥 Tanácsadók kiválasztása</button>
+          <button id='openSettingsBtn' class='ghost'>⚙️ Beállítások</button>
         </div>
-        <button id='startBtn' class='primary'>Vitaindító</button>
-        <button id='stopBtn' class='danger' disabled>Megbeszélés befejezése</button>
+        <button id='startBtn' class='primary'>🚀 Vitaindító</button>
+        <button id='stopBtn' class='danger' disabled>🛑 Megbeszélés befejezése</button>
       </div>
 
       <div class='panel small'>
-        <h3>Modell</h3>
-        <div id='modelInfo'>Betöltés...</div>
+        <h3>🧠 Modell választása</h3>
+        <select id='modelSelect' style="width:100%;background:#0e131c;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;">
+          <option>Betöltés...</option>
+        </select>
+        <div id='modelInfo' style="margin-top:6px;font-size:12px;color:var(--muted);"></div>
       </div>
 
       <div class='panel small'>
@@ -71,38 +74,23 @@
   <div id='settingsDrawer' class='drawer hidden'>
     <div class='drawer-card'>
       <div class='modal-head'>
-        <h2>Settings</h2>
+        <h2>Beállítások</h2>
         <button class='icon-btn' data-close='settingsDrawer'>✕</button>
       </div>
       <div class='settings-grid'>
-        <label>Llama base URL<input id='settingsBaseUrl'></label>
-        <label>Llama model<input id='settingsModel'></label>
-        <label>OmniVoice service URL<input id='settingsOmniVoiceUrl'></label>
+        <label>LLM base URL<input id='settingsBaseUrl'></label>
+        <label>LLM model<input id='settingsModel'></label>
+        <label>LLM API key<input id='settingsApiKey' type='password'></label>
         <label>Temperature<input id='settingsTemp' type='number' step='0.1'></label>
         <label>Max token / turn<input id='settingsMaxTokens' type='number'></label>
-        <label>OmniVoice speed<input id='settingsVoiceSpeed' type='number' step='0.1'></label>
-        <label>OmniVoice num_step<input id='settingsNumStep' type='number'></label>
+        <label>Piper model base<input id='settingsPiperBase'></label>
       </div>
       <div class='settings-toggles'>
         <label class='toggle-option'>
-          <input id='settingsOmniVoiceLlmAnnotate' type='checkbox'>
+          <input id='settingsTtsEnabled' type='checkbox'>
           <span class='toggle-copy'>
-            <strong>LLM annotáció TTS előtt</strong>
-            <small>A válasz külön elemzésen megy át, és strukturált tervből kerülnek be az OmniVoice jelek.</small>
-          </span>
-        </label>
-        <label class='toggle-option'>
-          <input id='settingsOmniVoiceMarkupEnabled' type='checkbox'>
-          <span class='toggle-copy'>
-            <strong>Non-verbal tagek engedélyezése</strong>
-            <small>Beilleszti az olyan támogatott tageket, mint a [laughter] vagy a kérdő hangsúly jelölései.</small>
-          </span>
-        </label>
-        <label class='toggle-option'>
-          <input id='settingsOmniVoiceEnglishPronunciationEnabled' type='checkbox'>
-          <span class='toggle-copy'>
-            <strong>Angol pronunciation override-ok</strong>
-            <small>CMU/ARPAbet alapú kiejtési override-okat tehet az angol technikai vagy többértelmű szavakra.</small>
+            <strong>TTS engedélyezve</strong>
+            <small>Piper magyar hang generálás minden tanácsadóhoz.</small>
           </span>
         </label>
       </div>

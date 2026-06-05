@@ -9,9 +9,20 @@ import traceback
 from pathlib import Path
 
 from .config import LOGS_DIR
-from .llm_client import LlamaCppClient
+from .llm_client import LLMClient
 from .models import DebateEvent
-from .tts_manager import SUPPORTED_NON_VERBAL_TAGS, apply_omnivoice_annotation_plan, split_tts_sentences
+from .tts_manager import PiperTTSManager
+
+
+def split_tts_sentences(text: str) -> list[tuple[str, str]]:
+    import re as _re
+    parts = _re.split(r'(?<=[.!?])(?P<gap>\s+)', text)
+    sentences = []
+    for index in range(0, len(parts), 2):
+        sentence = parts[index]
+        separator = parts[index + 1] if index + 1 < len(parts) else ''
+        sentences.append((sentence, separator))
+    return sentences
 
 
 class DebateEngine:
@@ -26,7 +37,7 @@ class DebateEngine:
         r"^here'?s the version:\s*",
     )
 
-    def __init__(self, settings, advisors, llm: LlamaCppClient, tts):
+    def __init__(self, settings, advisors, llm: LLMClient, tts: PiperTTSManager | None):
         self.settings = settings
         self.advisors = {a.id: a for a in advisors}
         self.llm = llm
@@ -72,136 +83,35 @@ class DebateEngine:
             round_index = evt.meta.get('round') if isinstance(evt.meta, dict) else None
             round_prefix = f"[{round_index}. kör] " if round_index else ''
             timeline.append(f"{round_prefix}{evt.advisor_name}: {evt.content}")
-        return "\n".join(timeline) if timeline else 'No previous messages yet.'
-
-    def resolve_tts_voice_profile(self, session, advisor, reference_text: str):
-        if advisor.voice_mode != 'instruct':
-            return {
-                'voice_mode': advisor.voice_mode,
-                'voice_instruct': advisor.voice_instruct,
-                'ref_audio': advisor.ref_audio,
-                'ref_text': advisor.ref_text,
-            }
-
-        cached_reference = session.voice_references.get(advisor.id)
-        if not cached_reference:
-            return {
-                'voice_mode': advisor.voice_mode,
-                'voice_instruct': advisor.voice_instruct,
-                'ref_audio': advisor.ref_audio,
-                'ref_text': advisor.ref_text,
-            }
-
-        return {
-            'voice_mode': 'clone',
-            'voice_instruct': advisor.voice_instruct,
-            'ref_audio': cached_reference.get('ref_audio', ''),
-            'ref_text': cached_reference.get('ref_text') or reference_text,
-        }
-
-    def remember_generated_voice_reference(self, session, advisor, audio_path: str, reference_text: str):
-        if advisor.voice_mode != 'instruct' or advisor.id in session.voice_references or not audio_path:
-            return
-
-        session.voice_references[advisor.id] = {
-            'ref_audio': audio_path,
-            'ref_text': (reference_text or '').strip(),
-        }
+        return "\n".join(timeline) if timeline else 'Még nincs előző üzenet.'
 
     def choose_turn_profile(self, session, advisor, round_index, message_events):
+        """Turn profile kiválasztása — NPU optimalizált, magas max_tokens-szel."""
         closing_turn = bool(session.stop_requested)
         others_spoke = any(evt.advisor_id != advisor.id for evt in message_events)
 
         if closing_turn:
             profiles = [
-                {
-                    'label': '1 short closing sentence',
-                    'instruction': 'End with one decisive line if that is enough.',
-                    'max_tokens': 48,
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': '2 short closing sentences',
-                    'instruction': 'Keep the close brief and pointed.',
-                    'max_tokens': 72,
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': '3 short closing sentences',
-                    'instruction': 'Only add a second or third sentence if it genuinely adds something new.',
-                    'max_tokens': 110,
-                    'temperature_delta': 0.0,
-                },
-                {
-                    'label': 'up to 4 short closing sentences',
-                    'instruction': 'Use four sentences only if a compressed conclusion truly needs it.',
-                    'max_tokens': 150,
-                    'temperature_delta': -0.05,
-                },
+                {'label': 'rövid záró', 'instruction': 'Zárj 2-3 tömör mondatban.', 'max_tokens': 200, 'temperature_delta': 0.05},
+                {'label': 'záró ajánlással', 'instruction': 'Adj egy rövid ajánlást 2-3 mondatban.', 'max_tokens': 250, 'temperature_delta': 0.05},
+                {'label': 'záró kérdéssel', 'instruction': 'Zárj egy gondolatébresztő kérdéssel.', 'max_tokens': 200, 'temperature_delta': 0.1},
             ]
-            weights = [30, 40, 20, 10]
+            weights = [40, 35, 25]
         elif round_index == 1 and not others_spoke:
+            # Nyitó kör — hosszabb válasz joga van
             profiles = [
-                {
-                    'label': '1 sharp opening sentence',
-                    'instruction': 'Open with a single sharp angle if that is enough.',
-                    'max_tokens': 48,
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': '2 short opening sentences',
-                    'instruction': 'State one core point and stop. Do not pre-explain everything.',
-                    'max_tokens': 72,
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': '3 short opening sentences',
-                    'instruction': 'Use a third sentence only if you need one concrete implication.',
-                    'max_tokens': 110,
-                    'temperature_delta': 0.0,
-                },
-                {
-                    'label': 'up to 4 short opening sentences',
-                    'instruction': 'Only use four sentences if the topic truly needs a slightly fuller opening.',
-                    'max_tokens': 150,
-                    'temperature_delta': -0.05,
-                },
+                {'label': 'tömör nyitás', 'instruction': 'Nyiss 2-3 mondattal, egyértelmű állásponttal.', 'max_tokens': 300, 'temperature_delta': 0.1},
+                {'label': 'kifejtett nyitás', 'instruction': 'Fejts ki 3-4 mondatot, állásponttal és indoklással.', 'max_tokens': 400, 'temperature_delta': 0.05},
             ]
-            weights = [20, 45, 25, 10]
+            weights = [40, 60]
         else:
+            # Középső körök — reagálás, építés
             profiles = [
-                {
-                    'label': '1 to 4 words or 1 short sentence',
-                    'instruction': 'Treat this like live back-and-forth. A quick agreement, objection, question, or correction is ideal.',
-                    'max_tokens': 48,
-                    'temperature_delta': 0.2,
-                },
-                {
-                    'label': '1 short sentence',
-                    'instruction': 'Make one point cleanly and stop.',
-                    'max_tokens': 60,
-                    'temperature_delta': 0.15,
-                },
-                {
-                    'label': '2 short sentences',
-                    'instruction': 'Add a second sentence only if it sharpens or challenges the first.',
-                    'max_tokens': 80,
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': '3 short sentences',
-                    'instruction': 'Keep it compact and spoken, never essay-like.',
-                    'max_tokens': 110,
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'up to 4 short sentences',
-                    'instruction': 'Use four sentences only when the exchange would otherwise become unclear.',
-                    'max_tokens': 150,
-                    'temperature_delta': 0.0,
-                },
+                {'label': 'tömór reakció', 'instruction': 'Reagálj 1-2 tömör mondattal.', 'max_tokens': 200, 'temperature_delta': 0.15},
+                {'label': 'épített válasz', 'instruction': 'Fejts ki 2-3 mondatot, reagálva az előző szólóra.', 'max_tokens': 350, 'temperature_delta': 0.1},
+                {'label': 'kifejtett elemzés', 'instruction': 'Adj egy 3-4 mondatos elemzést vagy választ.', 'max_tokens': 400, 'temperature_delta': 0.05},
             ]
-            weights = [20, 35, 25, 15, 5]
+            weights = [25, 45, 30]
 
         return random.choices(profiles, weights=weights, k=1)[0]
 
@@ -211,103 +121,35 @@ class DebateEngine:
 
         if closing_turn:
             acts = [
-                {
-                    'label': 'decisive imperative takeaway',
-                    'instruction': 'Give a brief recommendation, warning, or decision in imperative form.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'brief reaction then directive',
-                    'instruction': 'React briefly to the debate, then tell the group what to do, test, compare, or stop doing.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'closing challenge question',
-                    'instruction': 'Leave one sharp unresolved question on the table. End with a question mark.',
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': 'plain decisive closing line',
-                    'instruction': 'State one final line cleanly and stop. Do not turn it into a recap paragraph.',
-                    'temperature_delta': 0.0,
-                },
+                {'label': 'határozott imperatív összefoglalás', 'instruction': 'Adj egy rövid ajánlást, figyelmeztetést vagy döntést imperatív formában.', 'temperature_delta': 0.05},
+                {'label': 'rövid reakció majd utasítás', 'instruction': 'Reagálj rövidre a vitára, majd mondd meg a csoportnak, mit tegyen.', 'temperature_delta': 0.05},
+                {'label': 'záró kihívó kérdés', 'instruction': 'Hagyj egy éles megoldatlan kérdést. Kérdőjellel zárj.', 'temperature_delta': 0.1},
+                {'label': 'egyszerű határozott záró sor', 'instruction': 'Egy végső sor tisztán, tömör összefoglalás nélkül.', 'temperature_delta': 0.0},
             ]
             weights = [35, 25, 15, 25]
         elif round_index == 1 and not others_spoke:
             acts = [
-                {
-                    'label': 'provocative opening question',
-                    'instruction': 'Open by challenging the room with a direct question. End with a question mark.',
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': 'agenda-setting imperative',
-                    'instruction': 'Open by telling the room what to examine, compare, or avoid. Use imperative wording.',
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': 'sharp opening claim',
-                    'instruction': 'Open with one sharp claim, objection, or framing move.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'skeptical challenge',
-                    'instruction': 'Open with a short skeptical pushback or challenge, not a polished explanation.',
-                    'temperature_delta': 0.1,
-                },
+                {'label': 'provokatív nyitó kérdés', 'instruction': 'Nyiss a szobát egy közvetlen kérdésselegy kérdőjellel.', 'temperature_delta': 0.1},
+                {'label': 'napirend-beállító imperatív', 'instruction': 'Mondd meg a szobának, mit vizsgáljon, hasonlítson össze, vagy kerüljön el.', 'temperature_delta': 0.1},
+                {'label': 'éles nyitó állítás', 'instruction': 'Nyiss egy éles állítással, kifogással vagy keretezéssel.', 'temperature_delta': 0.05},
+                {'label': 'szkeptikus kihívás', 'instruction': 'Nyiss egy rövid szkeptikus visszautasítással, ne pedig kidolgozott magyarázattal.', 'temperature_delta': 0.1},
             ]
             weights = [28, 24, 28, 20]
         elif others_spoke:
             acts = [
-                {
-                    'label': 'direct question to another advisor',
-                    'instruction': 'Ask one advisor a short direct question, request for evidence, or challenge. End with a question mark.',
-                    'temperature_delta': 0.12,
-                },
-                {
-                    'label': 'brief reaction then question',
-                    'instruction': 'Start with a quick reaction, then ask a follow-up question.',
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': 'imperative push',
-                    'instruction': 'Use a short imperative or suggestion to push the discussion somewhere: test, compare, drop, verify, or decide something.',
-                    'temperature_delta': 0.08,
-                },
-                {
-                    'label': 'brief reaction then directive',
-                    'instruction': 'Start with a quick reaction, then tell the group or one advisor what to test, compare, or decide next.',
-                    'temperature_delta': 0.08,
-                },
-                {
-                    'label': 'interrupting correction or objection',
-                    'instruction': 'Use a short correction, objection, or skeptical fragment. Do not over-explain.',
-                    'temperature_delta': 0.08,
-                },
-                {
-                    'label': 'concise plain statement',
-                    'instruction': 'A plain statement is allowed, but keep it spoken, interruptible, and clearly in response to the room.',
-                    'temperature_delta': 0.0,
-                },
+                {'label': 'közvetlen kérdés egy másik tanácsadónak', 'instruction': 'Kérdezz rövid közvetlen kérdést egy tanácsadótól. Kérdőjellel zárj.', 'temperature_delta': 0.12},
+                {'label': 'rövid reakció majd kérdés', 'instruction': 'Gyors reakció, majd egy követő kérdés.', 'temperature_delta': 0.1},
+                {'label': 'imperatív nyomás', 'instruction': 'Rövid imperatív vagy javaslat a vita előrehozására.', 'temperature_delta': 0.08},
+                {'label': 'rövid reakció majd utasítás', 'instruction': 'Gyors reakció, majd mondd meg a csoportnak vagy egy tanácsadónak, mit tegyen.', 'temperature_delta': 0.08},
+                {'label': 'megszakító javítás vagy kifogás', 'instruction': 'Rövid javítás, kifogás vagy szkeptikus töredék. Ne magyarázd túl.', 'temperature_delta': 0.08},
+                {'label': 'tömör egyszerű állítás', 'instruction': 'Egyszerű állítás, de tartsd beszédesnek, megszakíthatónak.', 'temperature_delta': 0.0},
             ]
             weights = [24, 20, 20, 16, 12, 8]
         else:
             acts = [
-                {
-                    'label': 'sharp claim',
-                    'instruction': 'Make one strong spoken point and stop.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'provocative question',
-                    'instruction': 'Frame your point as a direct question to the room. End with a question mark.',
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': 'imperative suggestion',
-                    'instruction': 'Push one concrete move in imperative form.',
-                    'temperature_delta': 0.08,
-                },
+                {'label': 'éles állítás', 'instruction': 'Egy erős beszédes pont, és állj le.', 'temperature_delta': 0.05},
+                {'label': 'provokatív kérdés', 'instruction': 'Kereszd a pontot közvetlen kérdésként a szoba felé. Kérdőjellel zárj.', 'temperature_delta': 0.1},
+                {'label': 'imperatív javaslat', 'instruction': 'Egy konkret lépésre bátoríts imperatív formában.', 'temperature_delta': 0.08},
             ]
             weights = [40, 35, 25]
 
@@ -319,7 +161,7 @@ class DebateEngine:
                 continue
             content = re.sub(r'\s+', ' ', (evt.content or '').strip())
             return {
-                'advisor_name': evt.advisor_name or 'Another advisor',
+                'advisor_name': evt.advisor_name or 'Egy másik tanácsadó',
                 'content': content,
                 'asked_question': bool(re.search(r'[?？]', content)),
             }
@@ -328,62 +170,26 @@ class DebateEngine:
     def choose_turn_reply_mode(self, previous_turn):
         if not previous_turn:
             return {
-                'label': 'opening move',
-                'instruction': 'You are opening the discussion. Frame one sharp angle and invite a response.',
+                'label': 'nyitó lépés',
+                'instruction': 'Te nyitod a vitát. Keress egy éles szöget, és bátoríj válaszra.',
                 'temperature_delta': 0.05,
             }
 
         if previous_turn['asked_question']:
             modes = [
-                {
-                    'label': 'direct answer',
-                    'instruction': 'Answer the previous advisor\'s actual question first. Do not dodge it.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'answer then challenge',
-                    'instruction': 'Give a direct answer first, then briefly challenge the assumption behind the question.',
-                    'temperature_delta': 0.08,
-                },
-                {
-                    'label': 'answer then follow-up question',
-                    'instruction': 'Answer briefly, then ask one sharper follow-up question that moves the debate forward.',
-                    'temperature_delta': 0.1,
-                },
-                {
-                    'label': 'partial answer with consequence',
-                    'instruction': 'Answer the question, then state the most important consequence or trade-off.',
-                    'temperature_delta': 0.06,
-                },
+                {'label': 'közvetlen válasz', 'instruction': 'Először válaszolj az előző tanácsadó kérdésére. Ne kerüld.', 'temperature_delta': 0.05},
+                {'label': 'válasz majd kihívás', 'instruction': 'Adj közvetlen választ, majd rövidre kérdőjelezd meg a kérdés mögötti feltételezést.', 'temperature_delta': 0.08},
+                {'label': 'válasz majd követő kérdés', 'instruction': 'Válaszolj rövidre, majd tegyél fel egy élesebb követő kérdést.', 'temperature_delta': 0.1},
+                {'label': 'részleges válasz következménnyel', 'instruction': 'Válaszolj a kérdésre, majd mondd meg a legfontosabb következményt vagy trade-offot.', 'temperature_delta': 0.06},
             ]
             weights = [40, 20, 25, 15]
         else:
             modes = [
-                {
-                    'label': 'direct reply to the last claim',
-                    'instruction': 'Respond to the previous advisor\'s actual claim, not just to the general topic.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'agreement or disagreement with reason',
-                    'instruction': 'State clearly whether you agree or disagree with the previous turn, then give the reason.',
-                    'temperature_delta': 0.06,
-                },
-                {
-                    'label': 'build on one concrete point',
-                    'instruction': 'Pick one concrete point from the previous turn and extend it forward.',
-                    'temperature_delta': 0.05,
-                },
-                {
-                    'label': 'correction or rebuttal',
-                    'instruction': 'Correct or rebut one specific part of the previous turn. Do not restart the topic from zero.',
-                    'temperature_delta': 0.08,
-                },
-                {
-                    'label': 'acknowledge then redirect',
-                    'instruction': 'You may redirect, but only after explicitly acknowledging what the previous speaker just said.',
-                    'temperature_delta': 0.07,
-                },
+                {'label': 'közvetlen válasz az utolsó állításra', 'instruction': 'Reagálj az előző tanácsadó tényleges állítására, ne csak az általános témára.', 'temperature_delta': 0.05},
+                {'label': 'egyetértés vagy nem egyetértés indokkal', 'instruction': 'Mondd meg, hogy egyetértsz-e vagy sem az előző fordulóval, majd indokold.', 'temperature_delta': 0.06},
+                {'label': 'egy konkron pontra építés', 'instruction': 'Vegyél egy konkrét pontot az előző fordulóból, és fejtsd tovább.', 'temperature_delta': 0.05},
+                {'label': 'javítás vagy cáfolat', 'instruction': 'Javíts vagy cáfolj egy konkrét részt az előző fordulóban. Ne kezd újra a témát nulláról.', 'temperature_delta': 0.08},
+                {'label': 'elismerés majd átirányítás', 'instruction': 'Átirányíthatsz, de csak miután kifejezetten elismered, amit az előző szóló mondott.', 'temperature_delta': 0.07},
             ]
             weights = [34, 24, 18, 16, 8]
 
@@ -393,12 +199,12 @@ class DebateEngine:
         cleaned = re.sub(r'\s+', ' ', (text or '').strip())
         cleaned = re.sub(r'^[-*•]+\s*', '', cleaned)
         if re.match(r'^(wait|ok|okay|actually|let\'s|lets|here\'s|heres|i\'d|id|try this|better|more)\b', cleaned, re.IGNORECASE):
-            quoted_candidates = [candidate.strip() for candidate in re.findall(r'["“](.+?)["”]', cleaned) if candidate.strip()]
+            quoted_candidates = [candidate.strip() for candidate in re.findall(r'["\u201c](.+?)["\u201d]', cleaned) if candidate.strip()]
             if quoted_candidates:
                 cleaned = max(quoted_candidates, key=len)
 
         cleaned = self.strip_meta_prefixes(cleaned)
-        cleaned = cleaned.strip('"“”\' ')
+        cleaned = cleaned.strip('"\u201c\u201d\' ')
         if not cleaned:
             return ''
 
@@ -456,76 +262,50 @@ class DebateEngine:
         turn_speech_act,
         turn_reply_mode,
     ):
-        system = advisor.llm_prompt.strip() + (
-            f"\n\nYou are participating in a live, interruptible advisory debate. "
-            f"Stay in character. The meeting language is {language_context['prompt_name']}. "
-            "The literal meeting topic comes first. "
-            "Your persona is a way of seeing the topic, not a reason to replace it with role-jargon, a fake workplace scenario, or an abstract thought experiment. "
-            "Speak to the other advisors like a real person in a live discussion. "
-            "Keep your wording characterful, but keep your reasoning anchored to the actual topic. "
-            "Do not invent an imaginary product, roadmap, audience, model, startup, or internal team unless the topic itself is about that. "
-            "Do not output internal review language, constraint checks, drafting notes, or chain-of-thought. "
-            "React to what was just said instead of launching a separate monologue."
+        system = (
+            f"{advisor.llm_prompt.strip()}\n\n"
+            f"FONTOS: Mindig MAGYARUL válaszolj. Soha ne írj kínai karaktereket.\n"
+            f"- Maradj a témán, ne térj el.\n"
+            f"- Reagálj az előző szóló gondolataira.\n"
+            f"- Légy konkrét és érvelj.\n"
+            f"- Ne írj <think> blokkot vagy belső gondolkodást.\n"
+            f"- Ne ismételd magad.\n"
+            f"- Válaszolj 2-4 mondatban."
         )
-        user = f'''Meeting topic:
-{session.topic}
+        user = f'''Téma: {session.topic}
 
-Participants:
+Résztvevők:
 {self.roster_text([self.advisors[x] for x in session.advisor_ids])}
 
-Current round:
-{round_label}
+Kör: {round_label}
 
-Support scores so far:
-{json.dumps(session.scores, ensure_ascii=False)}
+Előző szóló: {f"{previous_turn['advisor_name']}: {previous_turn['content']}" if previous_turn else 'Nyitod a beszélgetést.'}
 
-Your earlier statements:
-{own_history}
-
-Other advisors already said:
+Mások mondták eddig:
 {others_history}
 
-Immediate turn you are replying to:
-{f"{previous_turn['advisor_name']}: {previous_turn['content']}" if previous_turn else 'You are opening the conversation, so there is no previous turn yet.'}
+Teljes beszélgetés:
+{conversation_history or 'Még nincs előző üzenet.'}
 
-Full conversation so far (entire discussion, oldest to newest):
-{conversation_history or 'No previous messages yet.'}
+A feladatod: {turn_reply_mode['instruction']} {turn_profile['instruction']} {turn_speech_act['instruction']}
 
-Your task:
-- Stay on the literal topic.
-- Reply to the previous speaker when one exists.
-- If the previous speaker asked a question, answer it first.
-- Make one main point, then stop.
-- Keep the turn natural, spoken, and characterful.
-- Use your persona as a perspective, not as a replacement topic.
-- Do not output meta-text, drafting text, constraint-check language, or stage directions.
-- Reply mode for this reply: {turn_reply_mode['label']}.
-- {turn_reply_mode['instruction']}
-- Turn shape for this reply: {turn_profile['label']}.
-- {turn_profile['instruction']}
-- Primary speech act for this reply: {turn_speech_act['label']}.
-- {turn_speech_act['instruction']}
-- Hard cap: 4 sentences.
-
-Return only your spoken contribution.'''
+Válaszolj magyarul, 2-4 mondatban. Ne ismételd magad.'''
         return system, user
 
     def detect_topic_language(self, text: str):
         if re.search(r'[\u4e00-\u9fff]', text):
-            return {'prompt_name': 'Chinese', 'summary_name': 'Chinese', 'tts_code': 'zh'}
+            return {'prompt_name': 'Kínai', 'summary_name': 'Kínai', 'tts_code': 'zh'}
 
         lowered = f" {text.casefold()} "
         hungarian_markers = [' és ', ' hogy ', ' nem ', ' az ', ' egy ', ' mi ', ' mit ', ' miért ', ' legyen ', ' fontos ']
         if any(ch in lowered for ch in 'áéíóöőúüű') or any(marker in lowered for marker in hungarian_markers):
-            return {'prompt_name': 'Hungarian', 'summary_name': 'Hungarian', 'tts_code': 'hu'}
+            return {'prompt_name': 'Magyar', 'summary_name': 'Magyar', 'tts_code': 'hu'}
 
         english_markers = [' the ', ' and ', ' why ', ' what ', ' should ', ' important ', ' is ', ' are ', ' in ']
         if any(marker in lowered for marker in english_markers):
-            return {'prompt_name': 'English', 'summary_name': 'English', 'tts_code': 'en'}
+            return {'prompt_name': 'Angol', 'summary_name': 'Angol', 'tts_code': 'en'}
 
-        fallback_code = self.settings.omnivoice_language or 'hu'
-        fallback_name = {'hu': 'Hungarian', 'en': 'English', 'zh': 'Chinese'}.get(fallback_code, 'the same language as the meeting topic')
-        return {'prompt_name': fallback_name, 'summary_name': fallback_name, 'tts_code': fallback_code}
+        return {'prompt_name': 'Magyar', 'summary_name': 'Magyar', 'tts_code': 'hu'}
 
     def format_error(self, exc: Exception) -> str:
         message = str(exc).strip()
@@ -550,23 +330,10 @@ Return only your spoken contribution.'''
 
         proc = subprocess.run(
             [
-                ffmpeg_path,
-                '-y',
-                '-f',
-                'concat',
-                '-safe',
-                '0',
-                '-i',
-                str(concat_list),
-                '-c',
-                'copy',
-                str(podcast_path),
+                ffmpeg_path, '-y', '-f', 'concat', '-safe', '0',
+                '-i', str(concat_list), '-c', 'copy', str(podcast_path),
             ],
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            errors='ignore',
-            check=False,
+            capture_output=True, text=True, encoding='utf-8', errors='ignore', check=False,
         )
         if proc.returncode != 0:
             stderr_text = (proc.stderr or '').strip()
@@ -575,8 +342,8 @@ Return only your spoken contribution.'''
 
     async def generate_turn(self, session, advisor, round_index, round_label, conversation_history, language_context):
         message_events = self.message_events(session)
-        own_history = self.format_message_list([evt for evt in message_events if evt.advisor_id == advisor.id], 'You have not spoken yet.')
-        others_history = self.format_message_list([evt for evt in message_events if evt.advisor_id != advisor.id], 'No one else has spoken yet.')
+        own_history = self.format_message_list([evt for evt in message_events if evt.advisor_id == advisor.id], 'Még nem szóltál.')
+        others_history = self.format_message_list([evt for evt in message_events if evt.advisor_id != advisor.id], 'Más még nem szólt.')
         previous_turn = self.immediate_previous_turn(advisor, message_events)
         turn_profile = self.choose_turn_profile(session, advisor, round_index, message_events)
         turn_speech_act = self.choose_turn_speech_act(session, advisor, round_index, message_events)
@@ -584,17 +351,8 @@ Return only your spoken contribution.'''
         turn_temperature = min(1.1, max(0.35, self.settings.temperature + turn_profile['temperature_delta'] + turn_speech_act['temperature_delta'] + turn_reply_mode['temperature_delta']))
         turn_max_tokens = min(self.settings.max_tokens_per_turn, turn_profile['max_tokens'])
         system, user = self.build_turn_messages(
-            session,
-            advisor,
-            round_label,
-            conversation_history,
-            language_context,
-            own_history,
-            others_history,
-            previous_turn,
-            turn_profile,
-            turn_speech_act,
-            turn_reply_mode,
+            session, advisor, round_label, conversation_history, language_context,
+            own_history, others_history, previous_turn, turn_profile, turn_speech_act, turn_reply_mode,
         )
         messages = [
             {'role': 'system', 'content': system},
@@ -615,102 +373,23 @@ Return only your spoken contribution.'''
             )
             return self.finalize_turn_text(response)
 
-    def should_annotate_tts_text(self, language_context) -> bool:
-        if not self.tts or not self.settings.omnivoice_llm_annotation_enabled:
-            return False
-        if self.settings.omnivoice_markup_enabled:
-            return True
-        return self.settings.omnivoice_english_pronunciation_enabled and language_context['tts_code'] == 'en'
-
-    async def annotate_tts_text(self, text: str, language_context) -> str:
-        stripped = (text or '').strip()
-        if not stripped or not self.should_annotate_tts_text(language_context):
-            return stripped
-
-        sentence_lines = []
-        for index, (sentence, _) in enumerate(split_tts_sentences(stripped)):
-            sentence_lines.append(f'{index}: {sentence.strip() or "[empty]"}')
-
-        allow_pronunciation = self.settings.omnivoice_english_pronunciation_enabled and language_context['tts_code'] == 'en'
-        system = 'You create structured OmniVoice delivery annotations. Return only valid JSON.'
-        user = f'''Language code: {language_context['tts_code']}
-Language name: {language_context['prompt_name']}
-
-Original text:
-{stripped}
-
-Sentence list (0-based):
-{chr(10).join(sentence_lines)}
-
-Supported non-verbal tags:
-{', '.join(f'[{tag}]' for tag in SUPPORTED_NON_VERBAL_TAGS)}
-
-Return a JSON object with this exact schema:
-{{
-  "sentence_tags": [
-    {{"sentence_index": 0, "tag": "question-en", "reason": "short reason"}}
-  ],
-  "pronunciations": [
-    {{"text": "AI", "arpabet": "EY1 AY1", "occurrence": 1, "reason": "short reason"}}
-  ]
-}}
-
-Rules:
-- Do not rewrite, summarize, translate, or paraphrase the original text.
-- Use sentence_tags only when the delivery clearly benefits.
-- Use at most 2 non-verbal tags total.
-- Only use supported tags.
-- If no non-verbal tag is needed, return an empty sentence_tags array.
-- {'Pronunciations are allowed because the speech is English. Use them only for ambiguous or technical words.' if allow_pronunciation else 'Pronunciations are disabled here. Return an empty pronunciations array.'}
-- For pronunciations, text must be an exact substring from the original text.
-- occurrence is 1-based and counts whole-word matches in reading order.
-- If nothing needs annotation, return both arrays empty.
-'''
-
-        try:
-            annotation_plan = await self.llm.chat_json(
-                messages=[{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
-                temperature=0.0,
-                max_tokens=260,
-            )
-        except Exception:
-            return stripped
-
-        if not isinstance(annotation_plan, dict):
-            return stripped
-
-        annotated = apply_omnivoice_annotation_plan(
-            stripped,
-            language_context['tts_code'],
-            sentence_tags=annotation_plan.get('sentence_tags'),
-            pronunciations=annotation_plan.get('pronunciations'),
-        )
-        return annotated or stripped
-
     async def synthesize_message_audio(self, session, event, language_context):
-        if not self.tts:
+        if not self.tts or not self.tts.enabled:
             return None
-        advisor = self.advisors[event.advisor_id]
+        advisor = self.advisors.get(event.advisor_id)
+        if not advisor:
+            return None
         try:
-            tts_text = await self.annotate_tts_text(event.content or '', language_context)
-            reference_text = (event.content or '').strip() or tts_text.strip()
-            voice_profile = self.resolve_tts_voice_profile(session, advisor, reference_text)
             audio_path = await self.tts.synthesize(
-                text=tts_text,
-                voice_mode=voice_profile['voice_mode'],
-                voice_instruct=voice_profile['voice_instruct'],
-                ref_audio=voice_profile['ref_audio'],
-                ref_text=voice_profile['ref_text'],
-                prefix=f"{session.id}-{advisor.id}",
-                language=language_context['tts_code'],
-                num_step=advisor.voice_num_step,
+                text=event.content or '',
+                advisor_id=advisor.id,
+                prefix=f"{session.id}",
             )
             if audio_path:
-                self.remember_generated_voice_reference(session, advisor, audio_path, reference_text)
                 rel = Path(audio_path).resolve().relative_to(Path(__file__).resolve().parent.parent)
                 return await self.emit(session, 'audio_ready', advisor=advisor, meta={'event_id': event.id}, audio_url='/' + str(rel).replace('\\', '/'))
         except Exception as exc:
-            await self.emit(session, 'warning', content=f"OmniVoice hiba {advisor.name} hangjánál: {exc}")
+            await self.emit(session, 'warning', content=f"Piper hiba {advisor.name} hangjánál: {exc}")
         return None
 
     async def wait_for_client_continue(self, session, event_id: str | None):
@@ -725,33 +404,33 @@ Rules:
     async def summarize(self, session, language_context):
         selected = [self.advisors[x] for x in session.advisor_ids]
         transcript = self.transcript_text(session)
-        system = 'You are an expert discussion synthesizer. Output only valid JSON.'
-        user = f'''Topic: {session.topic}
+        system = 'Egy szakértő vita-szintetizátor vagy. Csak érvénytelen JSON-t adj vissza.'
+        user = f'''Téma: {session.topic}
 
-Participants:
+Résztvevők:
 {self.roster_text(selected)}
 
-Transcript:
+Átirat:
 {transcript}
 
-Create a JSON object with this exact schema:
+Készíts egy JSON objektumot ezzel a sémával:
 {{
   "advisor_summaries": [
-    {{"advisor": "name", "summary": "short paragraph", "strongest_ideas": ["idea1", "idea2"]}}
+    {{"advisor": "név", "summary": "rövid bekezdés", "strongest_ideas": ["ötlet1", "ötlet2"]}}
   ],
-  "overview": "1 short paragraph",
+  "overview": "1 rövid bekezdés",
   "consensus": ["..."],
   "disagreements": ["..."],
   "final_evaluations": ["..."],
   "recommended_next_steps": ["..."]
 }}
 
-Requirements:
-- Write in {language_context['summary_name']}.
-- Be concrete, not generic.
-- Capture what each advisor actually emphasized.
-- Keep strongest_ideas concise but specific.
-- In final_evaluations mention which viewpoints were most decision-useful and why.'''
+Követelmények:
+- Írj {language_context['summary_name']} nyelven.
+- Légy konkret, ne generikus.
+- Ragadd meg, mit minden tanácsadó val hangsúlyozott.
+- Tartsd a strongest_ideas tömörnek, de konkrétnak.
+- A final_evaluations-ben említsd meg, melyik nézőpont volt a legdöntéshozatalilag hasznosabb és miért.'''
         return await self.llm.chat_json(
             messages=[{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
             temperature=self.settings.summary_temperature,
@@ -834,7 +513,7 @@ Requirements:
                     audio_event = await self.synthesize_message_audio(session, event, language_context)
                     if audio_event:
                         await self.wait_for_client_continue(session, audio_event.meta.get('event_id'))
-                    elif self.tts:
+                    elif self.tts and self.tts.enabled:
                         await self.emit(session, 'warning', content=f'Nem készült hang {advisor.name} megszólalásához, ezért a vita továbblép.')
                     if session.stop_requested and session.stop_budget_remaining is not None:
                         session.stop_budget_remaining -= 1

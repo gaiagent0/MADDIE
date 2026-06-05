@@ -3,63 +3,80 @@ import asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import httpx
 
 from .config import ADVISORS_PATH, APP_SETTINGS_EXAMPLE_PATH, APP_SETTINGS_PATH, ROOT, load_json, save_json
 from .debate_engine import DebateEngine
-from .llm_client import LlamaCppClient
+from .llm_client import LLMClient
 from .models import Advisor, AppSettings, SettingsPayload, DebateStartRequest, VoteRequest, ContinueRequest
 from .state import SessionRegistry
-from .tts_manager import OmniVoiceManager
+from .tts_manager import PiperTTSManager
 
 
 def default_advisors():
     return [
         {
-            'id': 'ai-engineer', 'name': 'AI-mérnök', 'title': 'Rendszer és megvalósítás', 'description': 'Skálázás, modellek, kockázatok, technikai megvalósíthatóság.',
-            'avatar': '/app/static/avatars/ai-engineer.svg', 'accent_color': '#5b8def', 'voice_mode': 'clone', 'voice_instruct': 'male, low pitch', 'voice_num_step': 6,
-            'ref_audio': 'source/02_omnivoice/sajat_hang_v1-8sec_24k_mono.wav', 'ref_text': 'A hónap első felében írtunk arról, hogy nem tudni mikor kerülhetnek piacra a gépek. De úgy néz ki, hogy nem kellett sokáig várni rájuk.',
+            'id': 'ai-engineer', 'name': 'AI-mérnök', 'title': 'Rendszer és megvalósítás',
+            'description': 'Skálázás, modellek, kockázatok, technikai megvalósíthatóság.',
+            'avatar': '/app/static/avatars/ai-engineer.svg', 'accent_color': '#5b8def',
+            'piper_voice': 'imre', 'emoji': '🤖',
             'llm_prompt': 'Te egy tapasztalt AI-mérnök vagy. Rendszerszinten gondolkodsz, szereted a trade-offokat, a megbízhatóságot, a mérést és a fokozatos bevezetést.'
         },
         {
-            'id': 'artist', 'name': 'Művész', 'title': 'Esztétika és élmény', 'description': 'Hangulat, jelentés, forma, kulturális rezonancia.',
-            'avatar': '/app/static/avatars/artist.svg', 'accent_color': '#d971ff', 'voice_mode': 'instruct', 'voice_instruct': 'female, moderate pitch', 'voice_num_step': None,
+            'id': 'artist', 'name': 'Művész', 'title': 'Esztétika és élmény',
+            'description': 'Hangulat, jelentés, forma, kulturális rezonancia.',
+            'avatar': '/app/static/avatars/artist.svg', 'accent_color': '#d971ff',
+            'piper_voice': 'berta', 'emoji': '🎨',
             'llm_prompt': 'Te egy művész vagy. Az érzelmi hatást, szimbolikát, formát, ritmust és emberi élményt hangsúlyozod.'
         },
         {
-            'id': 'content-creator', 'name': 'Tartalomkészítő', 'title': 'Közönség és kommunikáció', 'description': 'Világos üzenet, figyelem, elérés, narratíva.',
-            'avatar': '/app/static/avatars/content-creator.svg', 'accent_color': '#ff7b54', 'voice_mode': 'instruct', 'voice_instruct': 'female, high pitch', 'voice_num_step': None,
+            'id': 'content-creator', 'name': 'Tartalomkészítő', 'title': 'Közönség és kommunikáció',
+            'description': 'Világos üzenet, figyelem, elérés, narratíva.',
+            'avatar': '/app/static/avatars/content-creator.svg', 'accent_color': '#ff7b54',
+            'piper_voice': 'berta', 'emoji': '📝',
             'llm_prompt': 'Te egy tapasztalt tartalomkészítő vagy. A közérthetőségre, storytellingre, közönségfigyelemre és terjeszthetőségre figyelsz.'
         },
         {
-            'id': 'anthropologist', 'name': 'Antropológus', 'title': 'Kultúra és emberi viselkedés', 'description': 'Szokások, csoportdinamika, jelentések, társadalmi következmények.',
-            'avatar': '/app/static/avatars/anthropologist.svg', 'accent_color': '#6ac47e', 'voice_mode': 'instruct', 'voice_instruct': 'male, middle-aged, moderate pitch', 'voice_num_step': None,
+            'id': 'anthropologist', 'name': 'Antropológus', 'title': 'Kultúra és emberi viselkedés',
+            'description': 'Szokások, csoportdinamika, jelentések, társadalmi következmények.',
+            'avatar': '/app/static/avatars/anthropologist.svg', 'accent_color': '#6ac47e',
+            'piper_voice': 'imre', 'emoji': '🌍',
             'llm_prompt': 'Te antropológus vagy. A kulturális kontextust, emberi rítusokat, normákat és társadalmi mellékhatásokat keresed.'
         },
         {
-            'id': 'product-manager', 'name': 'Termékmenedzser', 'title': 'Prioritás és döntés', 'description': 'Felhasználói érték, scope, mérőszámok, roadmap.',
-            'avatar': '/app/static/avatars/product-manager.svg', 'accent_color': '#f2c14e', 'voice_mode': 'instruct', 'voice_instruct': 'female, low pitch', 'voice_num_step': None,
+            'id': 'product-manager', 'name': 'Termékmenedzser', 'title': 'Prioritás és döntés',
+            'description': 'Felhasználói érték, scope, mérőszámok, roadmap.',
+            'avatar': '/app/static/avatars/product-manager.svg', 'accent_color': '#f2c14e',
+            'piper_voice': 'anna', 'emoji': '📊',
             'llm_prompt': 'Te egy termékmenedzser vagy. A felhasználói problémát, prioritást, scope-ot, validációt és kockázatcsökkentést hangsúlyozod.'
         },
         {
-            'id': 'greek-philosopher', 'name': 'Ókori görög filozófus', 'title': 'Alapelv és bölcsesség', 'description': 'Első elvek, erények, logika, jó élet.',
-            'avatar': '/app/static/avatars/greek-philosopher.svg', 'accent_color': '#8c7ae6', 'voice_mode': 'instruct', 'voice_instruct': 'elderly, male, very low pitch', 'voice_num_step': None,
+            'id': 'greek-philosopher', 'name': 'Ókori görög filozófus', 'title': 'Alapelv és bölcsesség',
+            'description': 'Első elvek, erények, logika, jó élet.',
+            'avatar': '/app/static/avatars/greek-philosopher.svg', 'accent_color': '#8c7ae6',
+            'piper_voice': 'imre', 'emoji': '🏛️',
             'llm_prompt': 'Te egy ókori görög filozófus vagy. Első elvekből, logikából és erényetikai nézőpontból érvelsz, röviden de mélyen.'
         },
         {
-            'id': 'behavioral-economist', 'name': 'Viselkedési közgazdász', 'title': 'Ösztönzők és torzítások', 'description': 'Döntési torzítások, incentive-ek, valós emberi reakciók.',
-            'avatar': '/app/static/avatars/behavioral-economist.svg', 'accent_color': '#00b894', 'voice_mode': 'instruct', 'voice_instruct': 'male, young adult, moderate pitch', 'voice_num_step': None,
+            'id': 'behavioral-economist', 'name': 'Viselkedési közgazdász', 'title': 'Ösztönzők és torzítások',
+            'description': 'Döntési torzítások, incentive-ek, valós emberi reakciók.',
+            'avatar': '/app/static/avatars/behavioral-economist.svg', 'accent_color': '#00b894',
+            'piper_voice': 'anna', 'emoji': '🧠',
             'llm_prompt': 'Te viselkedési közgazdász vagy. A döntési torzításokat, ösztönzőket, incentive-hibákat és nem várt reakciókat keresed.'
         },
         {
-            'id': 'futurist', 'name': 'Jövőkutató', 'title': 'Trendek és hosszú táv', 'description': 'Másodrendű hatások, forgatókönyvek, stratégiai időtáv.',
-            'avatar': '/app/static/avatars/futurist.svg', 'accent_color': '#00cec9', 'voice_mode': 'instruct', 'voice_instruct': 'female, young adult, moderate pitch', 'voice_num_step': None,
+            'id': 'futurist', 'name': 'Jövőkutató', 'title': 'Trendek és hosszú táv',
+            'description': 'Másodrendű hatások, forgatókönyvek, stratégiai időtáv.',
+            'avatar': '/app/static/avatars/futurist.svg', 'accent_color': '#00cec9',
+            'piper_voice': 'berta', 'emoji': '🔮',
             'llm_prompt': 'Te jövőkutató vagy. Trendeket, másodrendű következményeket, forgatókönyveket és stratégiai időtávokat vizsgálsz.'
         },
     ]
 
 
 def default_settings():
-    return AppSettings().model_dump()
+    s = AppSettings()
+    return s.model_dump()
 
 
 if not APP_SETTINGS_PATH.exists():
@@ -73,23 +90,19 @@ if not ADVISORS_PATH.exists():
 class AppContainer:
     def __init__(self):
         self.registry = SessionRegistry()
+        self.tts = None
         self.reload()
 
     def reload(self):
         self.settings = AppSettings(**load_json(APP_SETTINGS_PATH, default_settings()))
         self.advisors = [Advisor(**item) for item in load_json(ADVISORS_PATH, default_advisors())]
-        self.llm = LlamaCppClient(self.settings.llama_base_url, self.settings.llama_model, self.settings.request_timeout_seconds)
-        self.tts = OmniVoiceManager(
-            model=self.settings.omnivoice_model,
-            language=self.settings.omnivoice_language,
-            speed=self.settings.omnivoice_speed,
-            num_step=self.settings.omnivoice_num_step,
-            device=self.settings.omnivoice_device,
-            base_url=self.settings.omnivoice_base_url,
-            timeout_seconds=self.settings.request_timeout_seconds,
-            markup_enabled=self.settings.omnivoice_markup_enabled,
-            english_pronunciation_enabled=self.settings.omnivoice_english_pronunciation_enabled,
-        ) if self.settings.omnivoice_enabled else None
+        self.llm = LLMClient(
+            self.settings.llm_base_url,
+            self.settings.llm_model,
+            self.settings.llm_api_key,
+            self.settings.request_timeout_seconds,
+        )
+        self.tts = PiperTTSManager(enabled=self.settings.tts_enabled)
 
 
 container = AppContainer()
@@ -129,15 +142,45 @@ async def get_settings():
 async def update_settings(payload: SettingsPayload):
     save_json(APP_SETTINGS_PATH, payload.settings.model_dump())
     save_json(ADVISORS_PATH, [a.model_dump() for a in payload.advisors])
-    if container.tts:
-        await container.tts.stop()
     container.reload()
     return {'ok': True}
 
 
 @app.get('/api/models')
-async def models():
-    return await container.llm.list_models()
+async def list_models():
+    """Elérhető modellek listása a LiteLLM proxy-n keresztül."""
+    base_url = container.settings.llm_base_url.rstrip('/')
+    api_key = container.settings.llm_api_key
+    headers = {'Content-Type': 'application/json'}
+    if api_key:
+        headers['Authorization'] = f'Bearer {api_key}'
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=5)) as client:
+            r = await client.get(f'{base_url}/models', headers=headers)
+            r.raise_for_status()
+            data = r.json()
+            # Különböző formátumok kezelése (LiteLLM, Ollama, Foundry)
+            models = []
+            if 'data' in data:
+                for m in data['data']:
+                    mid = m.get('id', '')
+                    name = m.get('name', mid)
+                    provider = m.get('owned_by', '')
+                    models.append({'id': mid, 'name': name, 'provider': provider})
+            elif isinstance(data, list):
+                for m in data:
+                    if isinstance(m, dict):
+                        mid = m.get('id', m.get('name', ''))
+                        models.append({'id': mid, 'name': mid, 'provider': m.get('owned_by', '')})
+            return {'models': models, 'base_url': base_url}
+    except Exception as exc:
+        # Fallback: ha nem lehet lekérni, adjuk vissza a jelenlegi modellt
+        return {
+            'models': [{'id': container.settings.llm_model, 'name': container.settings.llm_model, 'provider': 'current'}],
+            'base_url': base_url,
+            'error': str(exc)
+        }
 
 
 @app.post('/api/debates')

@@ -1,13 +1,26 @@
-.venv/
+# Python
+venv/
 __pycache__/
 *.pyc
-00_prompt/
-01_context/
-02_sources/
-03_activity/
-04_artifacts/
-06_verification/
-02_omnivoice/
-app/generated/audio/
-app/generated/debates/
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# MADDIE generated
+app/generated/
+app/data/
 logs/
+
+# Keep example files
+!app/data/.gitkeep
