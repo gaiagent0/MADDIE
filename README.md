@@ -1,271 +1,192 @@
-# MADDIE
+# MADDIE — Multi-Agent Debate Decision Intelligence Engine
 
-Multi-Agent Debate Decision Intelligence Engine
+**Nyelv:**
+- A projekt kódbázisa és a Működő webes felülete **angol nyelven** van (kivétel a tanácsadói szövegek)
+- A jövőbeli tervek között szerepel a **teljes magyar nyelvű felület** beépítése is, de jelenleg kevertnyelvű (angol-magyar) a rendszer.
+- A COMING SOON feature-ök között: SQLite videó megosztás;
+- A VÁRHATÓ funkciók: multi-user support, általános SaaS-sá fejlesztés (SaaS = MADDIE AS A SERVICE)
 
-MADDIE egy helyben futó, nyílt modellre épülő döntéstámogató vitaalkalmazás. A felhasználó megad egy fontos kérdést, kiválaszt több tanácsadót, majd nem egyetlen választ kap, hanem szerepalapú, egymásra reagáló megszólalásokat, hangos lejátszással, pontozással és végső összegzéssel.
+Egy **multi-agent AI vita platform**, amelyben különböző szerepkörű AI tanácsadók strukturált vitát folytatnak egy témáról, és a végén összegzést, exportot és akét generálnak.
 
-A jelen implementáció:
-- llama.cpp OpenAI-kompatibilis végpontot használ
-- tanácsadónként OmniVoice hangot generál
-- advisoronként szekvenciálisan halad: szöveg -> hang -> következő tanácsadó
-- transcriptet, markdown összegzést és podcast WAV exportot készít
-
-## Fő képességek
-
-- 8 választható tanácsadó
-- szerepalapú multi-agent vita
-- hangos megszólalások OmniVoice segítségével
-- kattintható pontozás advisoronként
-- "Megbeszélés befejezése" lezáró logika
-- végső összegzés:
-  - áttekintés
-  - tanácsadónkénti összegzés
-  - konszenzusok
-  - nézeteltérések
-  - végső értékelések
-  - javasolt következő lépések
-- exportok:
-  - transcript.txt
-  - summary.md
-  - podcast.wav
-
-## Képernyőképek
-
-### Fő nézet
-![MADDIE kezdőképernyő](docs/screenshots/home.png)
-
-A bal oldali vezérlőpanelből megadható a téma, megnyitható a tanácsadóválasztó és indítható a vita. Jobb oldalon az aktív tanácsadók és a beszélgetési tér jelenik meg.
-
-### Tanácsadóválasztó modal
-![MADDIE tanácsadóválasztó](docs/screenshots/advisor-modal.png)
-
-A modalban 8 különböző szerep közül lehet választani, mindegyik saját profillal, leírással és hangbeállítással. A kiválasztás vizuálisan kiemelve jelenik meg.
-
-### Élő vita hangos lejátszással
-![MADDIE élő vita](docs/screenshots/live-debate.png)
-
-A vita közben a megszólalás szövege azonnal megjelenik, majd alatta automatikusan elindul az advisor hangja. A következő tanácsadó csak az aktuális hang lejátszása után lép tovább.
-
-## Hogyan működik
-
-1. A felhasználó beír egy kérdést vagy témát.
-2. Kiválaszt több tanácsadót.
-3. Az első advisor megszólal a saját szerepe szerint.
-4. A rendszer OmniVoice segítségével legenerálja és lejátssza a hangot.
-5. A következő advisor csak a lejátszás után reagál.
-6. A vita végén a rendszer összegzést és exportokat készít.
-
-## Beépített tanácsadók
-
-- AI-mérnök
-- Művész
-- Tartalomkészítő
-- Antropológus
-- Termékmenedzser
-- Ókori görög filozófus
-- Viselkedési közgazdász
-- Jövőkutató
+![MADDIE Screenshot](docs/screenshot.png)
 
 ## Architektúra
 
-- Frontend: HTML + CSS + vanilla JavaScript
-- Backend: FastAPI
-- LLM backend: llama.cpp OpenAI-compatible API
-- TTS backend: OmniVoice HTTP service Dockerből, lokális worker fallbackkal
-- Audio export: ffmpeg
-
-Fő komponensek:
-- `app/main.py` — API + statikus frontend kiszolgálás
-- `app/debate_engine.py` — vita motor, szekvenciális advisor-vezérlés, összegzés, export
-- `app/llm_client.py` — llama.cpp kliens, JSON-javító fallbackkal
-- `app/tts_manager.py` — OmniVoice HTTP kliens + lokális worker fallback
-- `services/omnivoice_api.py` — külön FastAPI-alapú OmniVoice szolgáltatás
-- `scripts/omnivoice_worker.py` — lokális fallback worker
-- `app/static/` — UI
-
-## Követelmények
-
-- Python 3.12+
-- ffmpeg
-- futó llama.cpp OpenAI-kompatibilis szerver
-- Docker Desktop vagy helyi OmniVoice környezet
-
-A jelenlegi alapértelmezett modell-végpont:
-- `http://0.0.0.0:8080`
-
-Megjegyzés:
-- a kliensoldali hívásoknál a `0.0.0.0` automatikusan `127.0.0.1`-re normalizálódik, így Windows alatt is stabilan elérhető a helyi llama.cpp szerver
-
-## Gyors indítás
-
-Windows PowerShell:
-
-```powershell
-Set-Location D:\AI\MADDIE
-.\run.ps1
+```
+┌─────────────────────────────────────────────────────────┐
+│  MADDIE                                                 │
+│                                                         │
+│  Frontend (HTML/JS/CSS)  ← SSE stream →  FastAPI       │
+│       │                                    │            │
+│       ▼                                    ▼            │
+│  Advisor Grid                    DebateEngine           │
+│  Model Selector                       │                 │
+│  Vote System                          ▼                 │
+│                               LLMClient (httpx)         │
+│                                    │                    │
+│                          ┌─────────┴──────────┐         │
+│                          ▼                    ▼         │
+│                   LiteLLM Proxy      Piper TTS          │
+│                   (port 4001)       (magyar hangok)      │
+│                          │                               │
+│              ┌───────────┼───────────┐                   │
+│              ▼           ▼           ▼                   │
+│          Foundry NPU   Ollama    OpenRouter             │
+│          (QNN/HTP)    (CPU)      (Cloud)                │
+└─────────────────────────────────────────────────────────┘
 ```
 
-Ha a 8000-es port foglalt, a script automatikusan a következő szabad portra lép és kiírja a használt URL-t.
+## Funkciók
 
-Linux/macOS:
+- **8 magyar tanácsadó** — AI-mérnök, Művész, Tartalomkészítő, Antropológus, Termékmenedzser, Ókori görög filozófus, Viselkedési közgazdász, Jövőkutató
+- **LiteLLM modellválasztás** — bármilyen OpenAI-kompatibilis modell választható (Ollama, Foundry NPU, OpenRouter, stb.)
+- **Piper TTS** — magyar hangok (anna, berta, imre) minden tanácsadóhoz
+- **Valós-time vita** — SSE streaming a frontend-re
+- **Export** — transcript.txt, summary.md, podcast.wav
+- **Szavazás** — kattintással pontozható a tanácsadók válasza
+- **Dark theme UI** — modern, reszponzív design
+
+## Telepítés
+
+### Előfeltételek
+
+- Python 3.11+
+- [Ollama](https://ollama.com/) (CPU modellhez) vagy [Foundry Local](https://microsoft.github.io/ai-toolkit/) (NPU modellhez)
+- [Piper TTS](https://github.com/rhasspy/piper) magyar hangokkal
+
+### 1. Repo klónozása
 
 ```bash
-./run.sh
+git clone https://github.com/gaiagent0/MADDIE.git
+cd MADDIE
 ```
 
-OmniVoice szolgáltatás Dockerből:
+### 2. Virtuális környezet
 
-```powershell
-docker compose up --build omnivoice
+```bash
+python -m venv venv
+source venv/bin/activate  # Linux/Mac
+# vagy
+venv\Scripts\activate     # Windows
 ```
 
-OmniVoice futás ellenőrzése
+### 3. Függőségek
 
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Piper TTS magyar hangok
+
+Töltsd le a magyar Piper hangokat:
+
+```bash
+# Windows
+pip install piper-tts
+# Hangfájlok: E:\hu-voice-ai\models\piper\hu\hu_HU\{anna,berta,imre}\medium\
+```
+
+### 5. LLM backend beállítása
+
+**Ollama (CPU):**
+```bash
+ollama pull qwen2.5:14b
+ollama serve  # http://localhost:11434
+```
+
+**Foundry Local (NPU — Snapdragon X Elite):**
 ```powershell
-curl http://127.0.0.1:8010/health
+cd C:\AI\apps\Foundry
+.\start-foundry.ps1  # http://localhost:5272
+```
 
-App:
-- alapértelmezésben `http://127.0.0.1:8000`
-- Windows alatt, portütközés esetén a `run.ps1` a következő szabad portot választja
+**LiteLLM Proxy (multi-provider):**
+```powershell
+cd C:\AI\apps\litellm-win
+.\start.ps1  # http://localhost:4001
+```
+
+### 6. Indítás
+
+```bash
+cd app
+uvicorn main:app --host 127.0.0.1 --port 8082
+```
+
+Megnyitás: **http://127.0.0.1:8082**
 
 ## Konfiguráció
 
-A fontos beállítások itt találhatók:
-- `data/app_settings.json`
-- `data/advisors.json`
+A Beállítások menüben (⚙️) konfigurálható:
 
-Fontos mezők:
-- `llama_base_url`
-- `llama_model`
-- `request_timeout_seconds`
-- `opening_rounds`
-- `closure_extra_turns`
-- `omnivoice_enabled`
-- `omnivoice_base_url`
-- `omnivoice_language`
-- `omnivoice_speed`
-- `omnivoice_num_step`
-- `omnivoice_device`
+| Beállítás | Leírás | Alapértelmezett |
+|---|---|---|
+| `llm_base_url` | LLM proxy URL | `http://localhost:11434/v1` |
+| `llm_model` | Modell név | `qwen2.5:14b` |
+| `llm_api_key` | API key (ha szükséges) | `ollama` |
+| `temperature` | Kreativitás (0.0-1.0) | `0.7` |
+| `max_tokens_per_turn` | Max token / forduló | `400` |
+| `piper_model_base` | Piper hangfájlok útja | `E:/hu-voice-ai/models/piper/hu/hu_HU` |
+| `tts_enabled` | TTS engedélyezve | `true` |
 
-## Windows + Docker futtatás
+## API Endpoints
 
-1. Indítsd el a llama.cpp szervert úgy, hogy a hoston a `http://0.0.0.0:8080` címen figyeljen.
-2. Indítsd el az OmniVoice szolgáltatást a gyökérkönyvtárból: `docker compose up --build omnivoice`.
-3. Futtasd az alkalmazást PowerShellből: `.\run.ps1`.
-4. Nyisd meg a PowerShellben kiírt helyi URL-t. Ha nincs portütközés, ez `http://127.0.0.1:8000` lesz.
+| Endpoint | Módszer | Leírás |
+|---|---|---|
+| `/` | GET | Frontend |
+| `/api/settings` | GET/POST | Beállítások lekérése/mentése |
+| `/api/models` | GET | Elérhető modellek listája (LiteLLM) |
+| `/api/debates` | POST | Vita indítása |
+| `/api/debates/{id}` | GET | Vita állapota |
+| `/api/debates/{id}/stream` | GET | SSE stream |
+| `/api/debates/{id}/vote` | POST | Szavazás |
+| `/api/debates/{id}/continue` | POST | Továbbhang (TTS után) |
+| `/api/debates/{id}/stop` | POST | Vita lezárása |
 
-Az OmniVoice konténer most alapból CUDA-s PyTorch builddel készül, `gpus: all`-lal indul, és `OMNIVOICE_DEVICE=auto` módban megpróbál GPU-ra állni. RTX 30-as kártyáknál a Docker image a `k2-fsa/OmniVoice` PR 71 refjét (`refs/pull/71/head`) telepíti, így az Ampere-optimalizált BF16/TF32/flex-attention inferenciaút elérhető.
+## Tanácsadók
 
-Ha a Docker Desktop nem lát NVIDIA GPU-t, a szolgáltatás CPU-ra esik vissza. Ezt a `/health` végponton tudod ellenőrizni: `http://127.0.0.1:8010/health`.
+| ID | Név | Szerep | Hang | Emoji |
+|---|---|---|---|---|
+| `ai-engineer` | AI-mérnök | Technikai szempont | imre | 🤖 |
+| `artist` | Művész | Kreatív szempont | berta | 🎨 |
+| `content-creator` | Tartalomkészítő | Kommunikáció | berta | 📝 |
+| `anthropologist` | Antropológus | Kulturális szempont | imre | 🌍 |
+| `product-manager` | Termékmenedzser | Üzleti szempont | anna | 📊 |
+| `greek-philosopher` | Ókori görög filozófus | Etikai szempont | imre | 🏛️ |
+| `behavioral-economist` | Viselkedési közgazdász | Pszichológiai szempont | anna | 🧠 |
+| `futurist` | Jövőkutató | Trendek, jövő | berta | 🔮 |
 
-Kézi felülírás példák PowerShellben:
+## Projekt struktúra
 
-```powershell
-$env:OMNIVOICE_DEVICE = 'cuda'
-docker compose up --build omnivoice
+```
+MADDIE/
+├── app/
+│   ├── main.py              # FastAPI szerver
+│   ├── llm_client.py        # LLM kliens (httpx)
+│   ├── debate_engine.py     # Vita logika
+│   ├── tts_manager.py       # Piper TTS kezelő
+│   ├── models.py            # Pydantic modellek
+│   ├── state.py             # Session registry
+│   ├── config.py            # Konfiguráció
+│   ├── static/
+│   │   ├── index.html       # Frontend
+│   │   ├── app.js           # JavaScript
+│   │   ├── styles.css       # CSS
+│   │   └── avatars/         # SVG avatarok
+│   ├── data/                # Runtime adatok (gitignored)
+│   └── generated/           # Export fájlok (gitignored)
+├── docs/                    # Dokumentáció
+├── logs/                    # Log fájlok (gitignored)
+├── requirements.txt
+├── .gitignore
+└── README.md
 ```
 
-```powershell
-$env:OMNIVOICE_DEVICE = 'cpu'
-docker compose up --build omnivoice
-```
+## License
 
-## Hangklónozás
+MIT License — szabadon használható, módosítható, terjeszthető.
 
-- A projektbe bemásolt hangminta itt van: `source/02_omnivoice/sajat_hang_v1-8sec_24k_mono.wav`
-- A hangminta leirata itt van: `source/02_omnivoice/sajat_hang_v1-8sec.txt`
-- Az `AI-mérnök` advisor alapból ezt a mintát használja `clone` módban.
-- A többi advisor a Settings panelen átállítható `clone` módra ugyanazzal vagy más referenciahanggal.
-- A backend relatív útvonal esetén a repo gyökerétől oldja fel a referenciahangot, majd feltölti azt az OmniVoice szolgáltatásnak.
-- Ha a WAV mellett van megfelelő `.txt` sidecar leirat, azt a backend automatikusan felhasználja `ref_text`-ként, így nem kell minden megszólalásnál újratranszkribálni a mintahangot.
+---
 
-## Demo flow
-
-Ajánlott demo kérdés:
-
-```text
-Mi legyen a MADDIE első MVP-funkciója?
-```
-
-Ajánlott advisor kombináció:
-- Termékmenedzser
-- AI-mérnök
-- Tartalomkészítő
-- Viselkedési közgazdász
-
-Demo menet:
-1. Nyisd meg a `Tanácsadók kiválasztása` modalt.
-2. Válassz 3-4 szerepet.
-3. Írd be a kérdést.
-4. Kattints a `Vitaindító` gombra.
-5. Figyeld meg, hogy a megszólalás után elindul az advisor hangja.
-6. A hang vége után a következő advisor reagál.
-7. A vita végén nyisd meg az exportokat.
-
-## Exportok
-
-A generált vitaanyagok ide kerülnek:
-
-```text
-app/generated/debates/<debate_id>/transcript.txt
-app/generated/debates/<debate_id>/summary.md
-app/generated/debates/<debate_id>/podcast.wav
-```
-
-A nyers advisor-audiók ide kerülnek:
-
-```text
-app/generated/audio/
-```
-
-## Ellenőrzött állapot
-
-Ellenőrizve a helyi környezetben:
-- llama.cpp `/v1/models` működik
-- llama.cpp `/v1/chat/completions` működik
-- OmniVoice worker működik
-- a vita advisoronként szekvenciálisan halad
-- a `continue` mechanizmus biztosítja, hogy a következő advisor csak a hang után következzen
-- a summary JSON parse hibákra van javító fallback
-- transcript / summary / podcast export elkészül
-
-Példa sikeres teljes futás:
-- debate id: `6aa45a02-b301-497d-83b6-29e570e8ec9f`
-
-## Ismert megjegyzések
-
-- Az OmniVoice első megszólalásnál lassabb lehet, különösen hideg indulás vagy modellcache-feltöltés után.
-- A további megszólalások jellemzően jóval gyorsabbak.
-- Ha a böngésző blokkolja az autoplay-t, a hang kézzel is elindítható; a vita a hang végén folytatódik.
-- GitHub pushhoz külön GitHub-auth szükséges, ha a környezetben nincs konfigurált token vagy SSH-kulcs.
-
-## Upstream inspiráció
-
-A projekt ötleti és kutatási kiindulópontja:
-- https://github.com/estherliu02/Multi-Agents-Debate
-
-Megjegyzés:
-- az upstream inkább research/CLI fókuszú
-- a jelen webes MADDIE implementáció új UI + integrációs réteget épít rá llama.cpp és OmniVoice támogatással
-
-## Projektstruktúra
-
-```text
-app/
-  main.py
-  debate_engine.py
-  llm_client.py
-  tts_manager.py
-  static/
-  generated/
-data/
-scripts/
-docs/screenshots/
-requirements.txt
-run.sh
-```
-
-## Licenc
-
-Tedd hozzá a kívánt licencet a publikus repo létrehozásakor, ha szükséges.
-# MADDIE
+**Készült:** 2026-06-05
+**Fejlesztő:** OWL / gaiagent0
