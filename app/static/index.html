@@ -75,34 +75,19 @@
         <button class='icon-btn' data-close='settingsDrawer'>✕</button>
       </div>
       <div class='settings-grid'>
-        <label>Llama base URL<input id='settingsBaseUrl'></label>
-        <label>Llama model<input id='settingsModel'></label>
-        <label>OmniVoice service URL<input id='settingsOmniVoiceUrl'></label>
+        <label>LLM base URL<input id='settingsBaseUrl'></label>
+        <label>Model<input id='settingsModel'></label>
+        <label>API key<input id='settingsApiKey'></label>
         <label>Temperature<input id='settingsTemp' type='number' step='0.1'></label>
         <label>Max token / turn<input id='settingsMaxTokens' type='number'></label>
-        <label>OmniVoice speed<input id='settingsVoiceSpeed' type='number' step='0.1'></label>
-        <label>OmniVoice num_step<input id='settingsNumStep' type='number'></label>
+        <label>Piper hangok mappája<input id='settingsPiperBase'></label>
       </div>
       <div class='settings-toggles'>
         <label class='toggle-option'>
-          <input id='settingsOmniVoiceLlmAnnotate' type='checkbox'>
+          <input id='settingsTtsEnabled' type='checkbox'>
           <span class='toggle-copy'>
-            <strong>LLM annotáció TTS előtt</strong>
-            <small>A válasz külön elemzésen megy át, és strukturált tervből kerülnek be az OmniVoice jelek.</small>
-          </span>
-        </label>
-        <label class='toggle-option'>
-          <input id='settingsOmniVoiceMarkupEnabled' type='checkbox'>
-          <span class='toggle-copy'>
-            <strong>Non-verbal tagek engedélyezése</strong>
-            <small>Beilleszti az olyan támogatott tageket, mint a [laughter] vagy a kérdő hangsúly jelölései.</small>
-          </span>
-        </label>
-        <label class='toggle-option'>
-          <input id='settingsOmniVoiceEnglishPronunciationEnabled' type='checkbox'>
-          <span class='toggle-copy'>
-            <strong>Angol pronunciation override-ok</strong>
-            <small>CMU/ARPAbet alapú kiejtési override-okat tehet az angol technikai vagy többértelmű szavakra.</small>
+            <strong>TTS engedélyezve</strong>
+            <small>Piper alapú magyar hangok használata a tanácsadók félbeszakítások nélküli kiejtéséhez.</small>
           </span>
         </label>
       </div>

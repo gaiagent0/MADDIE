@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Optional
 from pydantic import BaseModel, Field
 
 
@@ -10,34 +10,24 @@ class Advisor(BaseModel):
     avatar: str
     accent_color: str
     llm_prompt: str
-    voice_mode: Literal['instruct', 'clone'] = 'instruct'
-    voice_instruct: str = ''
-    voice_num_step: int | None = None
-    ref_audio: str = ''
-    ref_text: str = ''
+    piper_voice: str = ''
     enabled: bool = True
+    emoji: str = ''
 
 
 class AppSettings(BaseModel):
-    llama_base_url: str = 'http://0.0.0.0:8080'
-    llama_model: str = 'Qwen3.6-27B-IQ4_NL.gguf'
+    llm_base_url: str = 'http://127.0.0.1:5272/v1'
+    llm_model: str = 'qwen2.5-7b-instruct-qnn-npu:2'
+    llm_api_key: str = 'foundry-local'
     request_timeout_seconds: int = 600
     temperature: float = 0.7
     summary_temperature: float = 0.4
-    max_tokens_per_turn: int = 220
+    max_tokens_per_turn: int = 400
     opening_rounds: int = 2
     closure_extra_turns: int = 2
-    omnivoice_enabled: bool = True
-    omnivoice_base_url: str = 'http://127.0.0.1:8010'
-    omnivoice_model: str = 'k2-fsa/OmniVoice'
-    omnivoice_language: str = 'hu'
-    omnivoice_speed: float = 1.0
-    omnivoice_num_step: int = 8
-    omnivoice_llm_annotation_enabled: bool = True
-    omnivoice_markup_enabled: bool = True
-    omnivoice_english_pronunciation_enabled: bool = True
-    omnivoice_device: str = 'cuda:0'
-    meeting_name: str = 'MADDIE — Tanácsadói kör'
+    tts_enabled: bool = True
+    piper_model_base: str = 'E:/hu-voice-ai/models/piper/hu/hu_HU'
+    meeting_name: str = 'MADDIE — Tanacadoi kor'
 
 
 class SettingsPayload(BaseModel):

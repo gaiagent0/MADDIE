@@ -33,4 +33,4 @@ if ($selectedPort -ne $requestedPort) {
 }
 
 Write-Host "MADDIE indul: http://127.0.0.1:$selectedPort"
-& $pythonExe -m uvicorn app.main:app --host 127.0.0.1 --port $selectedPort --reload
+& $pythonExe -m uvicorn app.main:app --host 127.0.0.1 --port $selectedPort
