@@ -1,0 +1,158 @@
+[
+  {
+    "model": "qwen2.5-7b-instruct-qnn-npu:2 (NPU)",
+    "prompts": [
+      {
+        "prompt": "Mi a véleményed a mesterséges intelligenciáról röviden?",
+        "response": "A mesterséges intelligencia (MI) rövid visszatérésben egy olyan technológiai fejleményt képvisel, amely jelentős hatást fognak semmilyen területre és szociális struktúrára. A hozzávaló előnyei és kihí...",
+        "time_sec": 17.2,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Melyik a legjobb magyar nyelvű AI modell vitához?",
+        "response": "A legjobb magyar nyelvű AI-modell kiesősítését és korlátozását is kell éveket veszni, de jelenleg a Google BERT alapján épülő \"Tibor\" nevű modell érdemes lehet vitába használni. A Tibor modellhez hozz...",
+        "time_sec": 17.45,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Indokold meg, miért lenne jó egy magyar nyelvű debate rendszer.",
+        "response": "Egy magyar nyelvű debate rendszernek több előnye is lehetne:\n\n1. Kultúrális és értelmezési felszívogatás: A magyar nyelv és kultúra alapja alá tartó értelmezési módszereket lehetne felhasználni a debá...",
+        "time_sec": 17.32,
+        "hungarian_quality": 4,
+        "success": true
+      }
+    ]
+  },
+  {
+    "model": "qwen2.5-1.5b-instruct-qnn-npu:2 (NPU)",
+    "prompts": [
+      {
+        "prompt": "Mi a véleményed a mesterséges intelligenciáról röviden?",
+        "response": "Nem tudok mérkodni vagy mérkossádikról, de az értelmükről szabhatóra van egymentes. Az értelmesi intelligencia alatt jelenlegi eredményt ismerni fogalmunkra. Az értelmesi intelligencia a felfeslelt es...",
+        "time_sec": 9.55,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Melyik a legjobb magyar nyelvű AI modell vitához?",
+        "response": "Az AI (Artificial Intelligence) módolokban az AI szabottakat és kockákat ismoltókra utazhatnak, bele a magyar nyelvű AI módolokban ismoltókat ismoltóra utazhatnak. Az AI módolokban a magyar nyelvű AI ...",
+        "time_sec": 9.29,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Indokold meg, miért lenne jó egy magyar nyelvű debate rendszer.",
+        "response": "Debat rendszer megy a magyarul szólhatókra, de az nem ahol szármásosulatlanak. A budatodik mérkészére, és a budotudik utasítóra. Azonban, a budorodik mérkészére, és a budorodik utasítóra. Budorodik mé...",
+        "time_sec": 9.38,
+        "hungarian_quality": 4,
+        "success": true
+      }
+    ]
+  },
+  {
+    "model": "qwen2.5:7b (Ollama)",
+    "prompts": [
+      {
+        "prompt": "Mi a véleményed a mesterséges intelligenciáról röviden?",
+        "response": "A mesterséges intelligencia nagyon fontos fejlesztői iránytartós szerepet játszik ma a technológiai környezetben. Az AI segíthet a növekedésben, hatékonyabb munkastrategiákban és új lehetőségek megter...",
+        "time_sec": 9.39,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Melyik a legjobb magyar nyelvű AI modell vitához?",
+        "response": "A legjobb magyar nyelvű AI modell kisebb rendszerként nézve a KERMA (Magyar Kommunikatív Alapmodel) szereplő, ami 2023-ban jelenült meg. Ez a modellekkel alakított és elvételeket hozott létre a magyar...",
+        "time_sec": 14.2,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Indokold meg, miért lenne jó egy magyar nyelvű debate rendszer.",
+        "response": "Egy magyar nyelvű debate rendszert számos oka miatt érdemes javasolni:\n\n1. Kultúrási összetartozás: A maďár nyelv a többi résztvevő, mint például angol vagy német személyekre is jelentős környezeti el...",
+        "time_sec": 14.28,
+        "hungarian_quality": 4,
+        "success": true
+      }
+    ]
+  },
+  {
+    "model": "qwen2.5:14b (Ollama)",
+    "prompts": [
+      {
+        "prompt": "Mi a véleményed a mesterséges intelligenciáról röviden?",
+        "response": "Hiba: timed out",
+        "time_sec": 90.05971217155457,
+        "hungarian_quality": 0,
+        "success": false
+      },
+      {
+        "prompt": "Melyik a legjobb magyar nyelvű AI modell vitához?",
+        "response": "Aktuális időben számos kiváló magyar nyelvű AI-modell érhető el, de egyedi igények függvényében a legjobb választás eltérhet. Például a ChatGPT és a tokcls-large-nlguard modell több nyelven is alkalma...",
+        "time_sec": 28.1,
+        "hungarian_quality": 3,
+        "success": true
+      },
+      {
+        "prompt": "Indokold meg, miért lenne jó egy magyar nyelvű debate rendszer.",
+        "response": "Egy magyar nyelvű debaterekendő rendszer nagy előnyökkel járhet:\n\n1. Nyelvi fejlesztés: A diákok a legjobban ismeretes és használt nyelvtan alapú mondatokkal, szóhasználatokkal és kifejezésekkel dolgo...",
+        "time_sec": 28.9,
+        "hungarian_quality": 4,
+        "success": true
+      }
+    ]
+  },
+  {
+    "model": "phi4-mini:latest (Ollama)",
+    "prompts": [
+      {
+        "prompt": "Mi a véleményed a mesterséges intelligenciáról röviden?",
+        "response": "Mint egy mesterséges intelligencia, nincsenek személyes véleményeim, de nyújtam információkat és támogatást olyan szinten, amelyben előnyben részesíthetem az emberi normák szerint értékelt megértéset....",
+        "time_sec": 11.38,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Melyik a legjobb magyar nyelvű AI modell vitához?",
+        "response": "Az 2023-as dátum szerint több magas minőségű, magyar nyelvű AI modell létezik, amelyek különböző funkciókat és mélységet kínálnak. A \"legjobban\" modell kiválasztása általában az egyéni igényektől függ...",
+        "time_sec": 9.15,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Indokold meg, miért lenne jó egy magyar nyelvű debate rendszer.",
+        "response": "Az indoklás az Indonéziában (IPA) való 'hogy' megindítása a következőképpen hangolható: /ˈhodʒ ˌmagyar ˈnyɛlvər ˈdebɑte ˈrie̯stə/ \n\n1. Kultúráligyető nyugtató hatás: Az indonéziai kultúra betelhetőség...",
+        "time_sec": 8.99,
+        "hungarian_quality": 4,
+        "success": true
+      }
+    ]
+  },
+  {
+    "model": "llama3.2:3b (Ollama)",
+    "prompts": [
+      {
+        "prompt": "Mi a véleményed a mesterséges intelligenciáról röviden?",
+        "response": "A mesterséges intelligencia (MI) egy olyan terület, amely az adatok ismeretéből és a számítási erők segítségével létrehozott intelligencia után irányul. Az MI nagyon fejlődő terület, amely a kutatók é...",
+        "time_sec": 14.37,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Melyik a legjobb magyar nyelvű AI modell vitához?",
+        "response": "A magyar nyelvű AI-modellök között számos jó eredményt érő modellezési algoritmus létezik. A legjobb magyar nyelvű AI-modell a Legnagyobb Esemény (LE) vagy a LLE, de ez nem egy modell, hanem egy gyako...",
+        "time_sec": 6.01,
+        "hungarian_quality": 4,
+        "success": true
+      },
+      {
+        "prompt": "Indokold meg, miért lenne jó egy magyar nyelvű debate rendszer.",
+        "response": "Az indókoldi nyelvek között a magyar származik, és a legtöbb nyelvvel ellentétben kelesztett (szintén azonosan: keltikus) és nem indógenikus nyelv. A felismerés, hogy a magyarnak nincs közvetlen rokon...",
+        "time_sec": 8.45,
+        "hungarian_quality": 4,
+        "success": true
+      }
+    ]
+  }
+]

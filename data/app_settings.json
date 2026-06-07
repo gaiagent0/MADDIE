@@ -1,7 +1,7 @@
 {
-  "llm_base_url": "http://localhost:11434/v1",
-  "llm_model": "qwen2.5:14b",
-  "llm_api_key": "ollama",
+  "llm_base_url": "http://localhost:5272/v1",
+  "llm_model": "qwen2.5-7b-instruct-qnn-npu:2",
+  "llm_api_key": "foundry-local",
   "request_timeout_seconds": 600,
   "temperature": 0.7,
   "summary_temperature": 0.4,
@@ -10,5 +10,7 @@
   "closure_extra_turns": 2,
   "tts_enabled": true,
   "piper_model_base": "E:/hu-voice-ai/models/piper/hu/hu_HU",
-  "meeting_name": "MADDIE — Tanácsadói kör"
+  "meeting_name": "MADDIE — NPU ONNX Pipe",
+  "runtime": "foundry-npu",
+  "engine": "onnx-pipe"
 }
