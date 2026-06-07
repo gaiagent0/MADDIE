@@ -8,7 +8,7 @@
   "max_tokens_per_turn": 400,
   "opening_rounds": 2,
   "closure_extra_turns": 2,
-  "tts_enabled": false,
+  "tts_enabled": true,
   "piper_model_base": "E:/hu-voice-ai/models/piper/hu/hu_HU",
   "meeting_name": "MADDIE — Tanácsadói kör"
 }

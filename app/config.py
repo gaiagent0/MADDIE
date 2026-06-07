@@ -20,7 +20,10 @@ ADVISORS_PATH = DATA_DIR / 'advisors.json'
 def load_json(path, default):
     if not path.exists():
         return default
-    return json.loads(path.read_text(encoding='utf-8'))
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except (json.JSONDecodeError, ValueError):
+        return default
 
 
 def save_json(path, data):
