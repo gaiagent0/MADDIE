@@ -1,12 +1,11 @@
 # MADDIE — Multi-Agent Debate Decision Intelligence Engine
 
 **Nyelv:**
-- A projekt kódbázisa és a Működő webes felülete **angol nyelven** van (kivétel a tanácsadói szövegek)
-- A jövőbeli tervek között szerepel a **teljes magyar nyelvű felület** beépítése is, de jelenleg kevertnyelvű (angol-magyar) a rendszer.
-- A COMING SOON feature-ök között: SQLite videó megosztás;
-- A VÁRHATÓ funkciók: multi-user support, általános SaaS-sá fejlesztés (SaaS = MADDIE AS A SERVICE)
+- A projekt kódbázisa és a működő webes felülete **angol nyelven** van (kivétel a tanácsadói szövegek)
+- A jövőbeli tervek között szerepel a **teljes magyar nyelvű felület** beépítése is
+- COMING SOON: SQLite videó megosztás; multi-user support; általános SaaS fejlesztés
 
-Egy **multi-agent AI vita platform**, amelyben különböző szerepkörű AI tanácsadók strukturált vitát folytatnak egy témáról, és a végén összegzést, exportot és akét generálnak.
+Egy **multi-agent AI vita platform**, amelyben különböző szerepkörű AI tanácsadók strukturált vitát folytatnak egy témáról, és a végén összegzést, exportot és akcentált hangot generálnak.
 
 ![MADDIE Screenshot](docs/screenshot.png)
 
@@ -26,20 +25,18 @@ Egy **multi-agent AI vita platform**, amelyben különböző szerepkörű AI tan
 │                                    │                    │
 │                          ┌─────────┴──────────┐         │
 │                          ▼                    ▼         │
-│                   LiteLLM Proxy      Piper TTS          │
-│                   (port 4001)       (magyar hangok)      │
-│                          │                               │
-│              ┌───────────┼───────────┐                   │
-│              ▼           ▼           ▼                   │
-│          Foundry NPU   Ollama    OpenRouter             │
-│          (QNN/HTP)    (CPU)      (Cloud)                │
+│                   Foundry Local NPU      Piper TTS      │
+│                   (port 5272, QNN)    (magyar hangok)   │
+│                   qwen2.5-7b-qnn                        │
 └─────────────────────────────────────────────────────────┘
 ```
+
+**⚠️ LLM backend: Foundry Local NPU only** — LiteLLM eltávolítva. Ollama/OpenRouter fallback nem aktív.
 
 ## Funkciók
 
 - **8 magyar tanácsadó** — AI-mérnök, Művész, Tartalomkészítő, Antropológus, Termékmenedzser, Ókori görög filozófus, Viselkedési közgazdász, Jövőkutató
-- **LiteLLM modellválasztás** — bármilyen OpenAI-kompatibilis modell választható (Ollama, Foundry NPU, OpenRouter, stb.)
+- **Foundry Local NPU** — qwen2.5-7b-instruct-qnn-npu:2 (Snapdragon X Elite QNN backend)
 - **Piper TTS** — magyar hangok (anna, berta, imre) minden tanácsadóhoz
 - **Valós-time vita** — SSE streaming a frontend-re
 - **Export** — transcript.txt, summary.md, podcast.wav
@@ -51,7 +48,7 @@ Egy **multi-agent AI vita platform**, amelyben különböző szerepkörű AI tan
 ### Előfeltételek
 
 - Python 3.11+
-- [Ollama](https://ollama.com/) (CPU modellhez) vagy [Foundry Local](https://microsoft.github.io/ai-toolkit/) (NPU modellhez)
+- [Foundry Local](https://microsoft.github.io/ai-toolkit/) NPU backend (Snapdragon X Elite, port 5272)
 - [Piper TTS](https://github.com/rhasspy/piper) magyar hangokkal
 
 ### 1. Repo klónozása
@@ -65,8 +62,6 @@ cd MADDIE
 
 ```bash
 python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# vagy
 venv\Scripts\activate     # Windows
 ```
 
@@ -78,52 +73,39 @@ pip install -r requirements.txt
 
 ### 4. Piper TTS magyar hangok
 
-Töltsd le a magyar Piper hangokat:
-
-```bash
-# Windows
-pip install piper-tts
-# Hangfájlok: E:\hu-voice-ai\models\piper\hu\hu_HU\{anna,berta,imre}\medium\
+```
+Hangfájlok: E:\hu-voice-ai\models\piper\hu\hu_HU\{anna,berta,imre}\medium\
 ```
 
-### 5. LLM backend beállítása
+### 5. Foundry Local NPU indítása (kötelező előbb!)
 
-**Ollama (CPU):**
-```bash
-ollama pull qwen2.5:14b
-ollama serve  # http://localhost:11434
-```
-
-**Foundry Local (NPU — Snapdragon X Elite):**
 ```powershell
 cd C:\AI\apps\Foundry
-.\start-foundry.ps1  # http://localhost:5272
+.\start-foundry.ps1
+# Várd meg: "[Foundry] Kesz" üzenetet a konzolon
+# http://localhost:5272
 ```
 
-**LiteLLM Proxy (multi-provider):**
+### 6. MADDIE indítása
+
 ```powershell
-cd C:\AI\apps\litellm-win
-.\start.ps1  # http://localhost:4001
-```
-
-### 6. Indítás
-
-```bash
-cd app
-uvicorn main:app --host 127.0.0.1 --port 8082
+cd MADDIE
+.\run.ps1
 ```
 
 Megnyitás: **http://127.0.0.1:8082**
 
-## Konfiguráció
+## LLMClient retry logika
 
-A Beállítások menüben (⚙️) konfigurálható:
+- 3x retry: 15s / 30s / 45s backoff
+- Foundry Local :5272 a kizárólagos backend
+
+## Konfiguráció
 
 | Beállítás | Leírás | Alapértelmezett |
 |---|---|---|
-| `llm_base_url` | LLM proxy URL | `http://localhost:11434/v1` |
-| `llm_model` | Modell név | `qwen2.5:14b` |
-| `llm_api_key` | API key (ha szükséges) | `ollama` |
+| `llm_base_url` | LLM proxy URL | `http://localhost:5272/v1` |
+| `llm_model` | Modell név | `qwen2.5-7b-instruct-qnn-npu:2` |
 | `temperature` | Kreativitás (0.0-1.0) | `0.7` |
 | `max_tokens_per_turn` | Max token / forduló | `400` |
 | `piper_model_base` | Piper hangfájlok útja | `E:/hu-voice-ai/models/piper/hu/hu_HU` |
@@ -135,7 +117,6 @@ A Beállítások menüben (⚙️) konfigurálható:
 |---|---|---|
 | `/` | GET | Frontend |
 | `/api/settings` | GET/POST | Beállítások lekérése/mentése |
-| `/api/models` | GET | Elérhető modellek listája (LiteLLM) |
 | `/api/debates` | POST | Vita indítása |
 | `/api/debates/{id}` | GET | Vita állapota |
 | `/api/debates/{id}/stream` | GET | SSE stream |
@@ -145,16 +126,16 @@ A Beállítások menüben (⚙️) konfigurálható:
 
 ## Tanácsadók
 
-| ID | Név | Szerep | Hang | Emoji |
-|---|---|---|---|---|
-| `ai-engineer` | AI-mérnök | Technikai szempont | imre | 🤖 |
-| `artist` | Művész | Kreatív szempont | berta | 🎨 |
-| `content-creator` | Tartalomkészítő | Kommunikáció | berta | 📝 |
-| `anthropologist` | Antropológus | Kulturális szempont | imre | 🌍 |
-| `product-manager` | Termékmenedzser | Üzleti szempont | anna | 📊 |
-| `greek-philosopher` | Ókori görög filozófus | Etikai szempont | imre | 🏛️ |
-| `behavioral-economist` | Viselkedési közgazdász | Pszichológiai szempont | anna | 🧠 |
-| `futurist` | Jövőkutató | Trendek, jövő | berta | 🔮 |
+| ID | Név | Szerep | Hang |
+|---|---|---|---|
+| `ai-engineer` | AI-mérnök | Technikai szempont | imre |
+| `artist` | Művész | Kreatív szempont | berta |
+| `content-creator` | Tartalomkészítő | Kommunikáció | berta |
+| `anthropologist` | Antropológus | Kulturális szempont | imre |
+| `product-manager` | Termékmenedzser | Üzleti szempont | anna |
+| `greek-philosopher` | Ókori görög filozófus | Etikai szempont | imre |
+| `behavioral-economist` | Viselkedési közgazdász | Pszichológiai szempont | anna |
+| `futurist` | Jövőkutató | Trendek, jövő | berta |
 
 ## Projekt struktúra
 
@@ -162,31 +143,24 @@ A Beállítások menüben (⚙️) konfigurálható:
 MADDIE/
 ├── app/
 │   ├── main.py              # FastAPI szerver
-│   ├── llm_client.py        # LLM kliens (httpx)
+│   ├── llm_client.py        # LLM kliens (httpx, 3x retry)
 │   ├── debate_engine.py     # Vita logika
 │   ├── tts_manager.py       # Piper TTS kezelő
 │   ├── models.py            # Pydantic modellek
 │   ├── state.py             # Session registry
 │   ├── config.py            # Konfiguráció
-│   ├── static/
-│   │   ├── index.html       # Frontend
-│   │   ├── app.js           # JavaScript
-│   │   ├── styles.css       # CSS
-│   │   └── avatars/         # SVG avatarok
-│   ├── data/                # Runtime adatok (gitignored)
-│   └── generated/           # Export fájlok (gitignored)
-├── docs/                    # Dokumentáció
-├── logs/                    # Log fájlok (gitignored)
+│   └── static/              # Frontend (HTML/JS/CSS + avatars)
+├── run.ps1                  # Indítás (start-foundry.ps1 után)
+├── start-foundry.ps1        # Foundry Local NPU előkészítő
 ├── requirements.txt
-├── .gitignore
 └── README.md
 ```
 
 ## License
 
-MIT License — szabadon használható, módosítható, terjeszthető.
+MIT License
 
 ---
 
-**Készült:** 2026-06-05
-**Fejlesztő:** OWL / gaiagent0
+**Platform:** Snapdragon X Elite (Windows 11 ARM64, vivo2)  
+**Készült:** 2026-06-05 | **Utoljára frissítve:** 2026-06-26
